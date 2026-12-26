@@ -80,7 +80,23 @@ namespace {
             } else if (binary->operatorSymbol == "-") {
                 emitter.emitSubtractRegisters(destination, rightOperandRegister);
             } else {
-                throw std::runtime_error("Operator not implemented yet: " + binary->operatorSymbol);
+                static const std::unordered_map<std::string, Condition> conditions = {
+                    {"==", Condition::Equal},
+                    {"!=", Condition::NotEqual},
+                    {"<", Condition::Less},
+                    {">=", Condition::GreaterOrEqual},
+                    {"<=", Condition::LesserOrEqual},
+                    {">", Condition::Greater},
+                };
+
+                const auto found = conditions.find(binary->operatorSymbol);
+                if (found == conditions.end()) {
+                    throw std::runtime_error("Operator not implemented yet: " + binary->operatorSymbol);
+                }
+
+                emitter.emitCompareRegisters(destination, rightOperandRegister);
+                emitter.emitSetCondition(found->second, destination);
+                emitter.emitZeroExtendedByte(destination);
             }
             return;
         }
@@ -223,6 +239,31 @@ void Emitter::emitSubtractRegisters(PhysicalRegister destination, PhysicalRegist
     emitByte(0x29);
     emitByte(0xC0 | ((sourceNumber & 0b111) << 3) | (destinationNumber & 0b111));
 }
+
+void Emitter::emitCompareRegisters(PhysicalRegister left, PhysicalRegister right) {
+    const auto leftNumber = static_cast<std::uint8_t>(left);
+    const auto rightNumber = static_cast<std::uint8_t>(right);
+    emitByte(0x48 | ((rightNumber >> 3) << 2) | (leftNumber >> 3));
+    emitByte(0x39);
+    emitByte(0xC0 | ((rightNumber & 0b111) << 3) | (leftNumber & 0b111));
+}
+
+void Emitter::emitSetCondition(Condition condition, PhysicalRegister destination) {
+    const auto destinationNumber = static_cast<std::uint8_t>(destination);
+    emitByte(0x40 | (destinationNumber >> 3));
+    emitByte(0x0F);
+    emitByte(static_cast<std::uint8_t>(condition));
+    emitByte(0xC0 | ((destinationNumber & 0b111) << 3) | (destinationNumber & 0b111));
+}
+
+void Emitter::emitZeroExtendedByte(PhysicalRegister destination) {
+    const auto destinationNumber = static_cast<std::uint8_t>(destination);
+    emitByte(0x48 | ((destinationNumber >> 3) << 2) | (destinationNumber >> 3));  // REX.W + R + B, same register both roles
+    emitByte(0x0F);
+    emitByte(0xB6);
+    emitByte(0xC0 | ((destinationNumber & 0b111) << 3) | (destinationNumber & 0b111));
+}
+
 
 void Emitter::emitStoreToStack(PhysicalRegister source, const std::int32_t offset) {
     const auto sourceNumber = static_cast<std::uint8_t>(source);

@@ -1,6 +1,5 @@
 int a = 7;
-int b = 4;
-int c = 5;
+int b = 7;
 rax = 60;
-rdi = a - b + c;
+rdi = a == b;
 syscall;

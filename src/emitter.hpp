@@ -20,6 +20,15 @@ struct StackVariable {
     bool isArray;
 };
 
+enum class Condition : std::uint8_t {
+    Equal = 0x94,
+    NotEqual = 0x95,
+    Less = 0x9C,
+    GreaterOrEqual = 0x9D,
+    LesserOrEqual = 0x9E,
+    Greater = 0x9F,
+};
+
 class Emitter {
 public:
     std::vector<std::uint8_t> bytes;
@@ -45,6 +54,10 @@ public:
     void emitPop(PhysicalRegister destination);
     void emitAddRegisters(PhysicalRegister destination, PhysicalRegister source);
     void emitSubtractRegisters(PhysicalRegister destination, PhysicalRegister source);
+
+    void emitCompareRegisters(PhysicalRegister left, PhysicalRegister right);
+    void emitSetCondition(Condition condition, PhysicalRegister destination);
+    void emitZeroExtendedByte(PhysicalRegister destination);
 
     void emitStoreToStack(PhysicalRegister source, std::int32_t offset);
     void emitLoadFromStack(PhysicalRegister destination, std::int32_t offset);
