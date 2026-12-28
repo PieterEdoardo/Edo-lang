@@ -25,7 +25,7 @@ enum class Condition : std::uint8_t {
     NotEqual = 0x95,
     Less = 0x9C,
     GreaterOrEqual = 0x9D,
-    LesserOrEqual = 0x9E,
+    LessOrEqual = 0x9E,
     Greater = 0x9F,
 };
 
@@ -42,6 +42,11 @@ public:
     std::size_t addString(const std::string& text);
     std::int32_t reserveStackVariable(std::size_t byteCount);
 
+    void patchJump(std::size_t placeholderOffset);
+
+    std::size_t emitConditionalJump(Condition condition, bool invert);
+    std::size_t emitJump();
+
     void emitByte(uint8_t value);
     void emitUnsigned32(std::uint32_t value);
     void emitMoveImmediate(PhysicalRegister destination, std::int32_t value);
@@ -56,6 +61,7 @@ public:
     void emitSubtractRegisters(PhysicalRegister destination, PhysicalRegister source);
 
     void emitCompareRegisters(PhysicalRegister left, PhysicalRegister right);
+    void emitCompareImmediate(PhysicalRegister target, std::int32_t value);
     void emitSetCondition(Condition condition, PhysicalRegister destination);
     void emitZeroExtendedByte(PhysicalRegister destination);
 

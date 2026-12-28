@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -34,7 +35,10 @@ int main(const int argumentCount, char** argumentValues) {
         return 1;
     }
 
-    const std::string sourcecode = readSourceFile(std::string(argumentValues[1]));
+    const std::filesystem::path sourcePath = argumentValues[1];
+    std::cout << "Compiling: " << std::filesystem::absolute(sourcePath) << "\n";
+
+    const std::string sourcecode = readSourceFile(sourcePath.string());
 
     Lexer lexer(sourcecode);
     const std::vector<Token> tokens = lexer.tokenize();
@@ -54,7 +58,10 @@ int main(const int argumentCount, char** argumentValues) {
         return 1;
     }
 
-    writeElfExecutable("out", emitter.finish());
+    const std::filesystem::path outputPath = "out";
+    writeElfExecutable(outputPath.string(), emitter.finish());
+    std::cout << "Wrote: " << std::filesystem::absolute(outputPath) << "\n";
+
     return 0;
 }
 

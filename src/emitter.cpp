@@ -85,7 +85,7 @@ namespace {
                     {"!=", Condition::NotEqual},
                     {"<", Condition::Less},
                     {">=", Condition::GreaterOrEqual},
-                    {"<=", Condition::LesserOrEqual},
+                    {"<=", Condition::LessOrEqual},
                     {">", Condition::Greater},
                 };
 
@@ -115,6 +115,18 @@ namespace {
         }
 
         generateExpression(emitter, *assignment.value, *destination);
+    }
+
+    Condition invertCondition(const Condition& condition) {
+        switch (condition) {
+            case Condition::Equal:          return Condition::NotEqual;
+            case Condition::NotEqual:       return Condition::Equal;
+            case Condition::Less:           return Condition::GreaterOrEqual;
+            case Condition::GreaterOrEqual: return Condition::Less;
+            case Condition::LessOrEqual:  return Condition::Greater;
+            case Condition::Greater:        return Condition::LessOrEqual;
+        }
+        throw std::runtime_error("Unknown condition");
     }
 
 }
@@ -149,6 +161,46 @@ void Emitter::emitStatement(const Statement& statement) {
         if (declaration->initializer) {
             generateExpression(*this, *declaration->initializer, PhysicalRegister::R11);
             emitStoreToStack(PhysicalRegister::R11, offset);
+        }
+        return;
+    }
+
+    if (const auto* ifStatement = std::get_if<IfStatement>(&statement)) {
+        static const std::unordered_map<std::string, Condition> conditions = {
+            {"==", Condition::Equal},
+            {"!=", Condition::NotEqual},
+            {"<", Condition::Less},
+            {">=", Condition::GreaterOrEqual},
+            {"<=", Condition::LessOrEqual},
+            {"==", Condition::Equal},
+        };
+
+        const auto* comparison = std::get_if<BinaryExpression>(ifStatement->condition.get());
+        const auto conditionFound = comparison ? conditions.find(comparison->operatorSymbol) : conditions.end();
+
+        if (comparison && conditionFound != conditions.end()) {
+            // Compare then jump
+            generateExpression(*this, *comparison->right, PhysicalRegister::R10);
+            emitPush(PhysicalRegister::R10);
+            generateExpression(*this, *comparison->left, PhysicalRegister::R11);
+            emitPop(PhysicalRegister::R10);
+            emitCompareRegisters(PhysicalRegister::R11, PhysicalRegister::R10);
+
+            const std::size_t skipJump = emitConditionalJump(conditionFound->second, true);
+            for (const auto& bodyStatement : ifStatement->thenBranch->statements) {
+                emitStatement(*bodyStatement);
+            }
+            patchJump(skipJump);
+        } else {
+            // Emit compare, test against zero
+            generateExpression(*this, *ifStatement->condition, PhysicalRegister::R11);
+            emitCompareImmediate(PhysicalRegister::R11, 0);
+
+            const std::size_t skipJump = emitConditionalJump(Condition::NotEqual, true);
+            for (const auto& bodyStatement : ifStatement->thenBranch->statements) {
+                emitStatement(*bodyStatement);
+            }
+            patchJump(skipJump);
         }
         return;
     }
@@ -248,6 +300,14 @@ void Emitter::emitCompareRegisters(PhysicalRegister left, PhysicalRegister right
     emitByte(0xC0 | ((rightNumber & 0b111) << 3) | (leftNumber & 0b111));
 }
 
+void Emitter::emitCompareImmediate(PhysicalRegister target, std::int32_t value) {
+    const auto targetNumber = static_cast<std::uint8_t>(target);
+    emitByte(0x48 | (targetNumber >> 3));
+    emitByte(0x81);
+    emitByte(0xF8 | (targetNumber & 0b111)); // mod=11, reg=111 (/7, the "cmp" selector), rm=target
+    emitUnsigned32(static_cast<std::uint32_t>(value));
+}
+
 void Emitter::emitSetCondition(Condition condition, PhysicalRegister destination) {
     const auto destinationNumber = static_cast<std::uint8_t>(destination);
     emitByte(0x40 | (destinationNumber >> 3));
@@ -305,6 +365,32 @@ void Emitter::emitPrologue() {
 std::int32_t Emitter::reserveStackVariable(const std::size_t byteCount) {
     stackSize += byteCount;
     return static_cast<std::int32_t>(stackSize);
+}
+
+
+std::size_t Emitter::emitConditionalJump(const Condition condition, const bool invert) {
+    const Condition actual = invert ? invertCondition(condition) : condition;
+    const std::uint8_t jccByte = (static_cast<std::uint8_t>(actual) & 0x0F) | 0x80;
+
+    emitByte(0x0F);
+    emitByte(jccByte);
+    const std::size_t placeholderOffset = bytes.size();
+    emitUnsigned32(0);
+    return placeholderOffset;
+}
+
+std::size_t Emitter::emitJump() {
+    emitByte(0xE9);
+    const std::size_t placeholderOffset = bytes.size();
+    emitUnsigned32(0);
+    return placeholderOffset;
+}
+
+void Emitter::patchJump(const std::size_t placeholderOffset) {
+    const auto displacement = static_cast<std::int32_t>(bytes.size() - (placeholderOffset + 4));
+    for (int index = 0; index < 4; ++index) {
+        bytes[placeholderOffset + index] = static_cast<std::uint8_t>((static_cast<std::uint32_t>(displacement) >> (index * 8)) & 0xFF);
+    }
 }
 
 std::vector<std::uint8_t> Emitter::finish() const {
