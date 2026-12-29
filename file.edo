@@ -1,7 +1,8 @@
-int a = 1;
+int a = 0;
 rax = 60;
-rdi = 99;
-if (rdi < rax) {
-    rdi = 42;
+if (a) {
+    rdi = 1;
+} else {
+    rdi = 2;
 }
 syscall;
