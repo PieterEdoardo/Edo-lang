@@ -165,47 +165,60 @@ void Emitter::emitStatement(const Statement& statement) {
         return;
     }
 
-if (const auto* ifStatement = std::get_if<IfStatement>(&statement)) {
-    static const std::unordered_map<std::string, Condition> conditions = {
-        {"==", Condition::Equal}, {"!=", Condition::NotEqual},
-        {"<",  Condition::Less},  {">=", Condition::GreaterOrEqual},
-        {"<=", Condition::LessOrEqual}, {">", Condition::Greater},
-    };
+    if (const auto* ifStatement = std::get_if<IfStatement>(&statement)) {
+        static const std::unordered_map<std::string, Condition> conditions = {
+            {"==", Condition::Equal},
+            {"!=", Condition::NotEqual},
+            {"<", Condition::Less},
+            {">=", Condition::GreaterOrEqual},
+            {"<=", Condition::LessOrEqual},
+            {"==", Condition::Equal},
+        };
 
-    const auto* comparison = std::get_if<BinaryExpression>(ifStatement->condition.get());
-    const auto conditionFound = comparison ? conditions.find(comparison->operatorSymbol) : conditions.end();
+        std::size_t skipThenJump;
 
-    std::size_t skipThenJump;
+        const auto* comparison = std::get_if<BinaryExpression>(ifStatement->condition.get());
+        const auto conditionFound = comparison ? conditions.find(comparison->operatorSymbol) : conditions.end();
 
-    if (comparison && conditionFound != conditions.end()) {
-        generateExpression(*this, *comparison->right, PhysicalRegister::R10);
-        emitPush(PhysicalRegister::R10);
-        generateExpression(*this, *comparison->left, PhysicalRegister::R11);
-        emitPop(PhysicalRegister::R10);
-        emitCompareRegisters(PhysicalRegister::R11, PhysicalRegister::R10);
-        skipThenJump = emitConditionalJump(conditionFound->second, /*invert=*/true);
-    } else {
-        generateExpression(*this, *ifStatement->condition, PhysicalRegister::R11);
-        emitCompareImmediate(PhysicalRegister::R11, 0);
-        skipThenJump = emitConditionalJump(Condition::NotEqual, /*invert=*/true);
+        if (comparison && conditionFound != conditions.end()) {
+            // Compare then jump
+            generateExpression(*this, *comparison->right, PhysicalRegister::R10);
+            emitPush(PhysicalRegister::R10);
+            generateExpression(*this, *comparison->left, PhysicalRegister::R11);
+            emitPop(PhysicalRegister::R10);
+            emitCompareRegisters(PhysicalRegister::R11, PhysicalRegister::R10);
+            skipThenJump = emitConditionalJump(conditionFound->second, true);
+        } else {
+            // Emit compare, test against zero
+            generateExpression(*this, *ifStatement->condition, PhysicalRegister::R11);
+            emitCompareImmediate(PhysicalRegister::R11, 0);
+            skipThenJump = emitConditionalJump(Condition::NotEqual, true);
+        }
+
+        for (const auto& bodyStatement : ifStatement->thenBranch->statements) {
+            emitStatement(*bodyStatement);
+        }
+
+        // If there is an else-statement
+        if (ifStatement->elseBranch) {
+            const std::size_t skipElseJump = emitJump();
+            patchJump(skipThenJump);
+            emitStatement(*ifStatement->elseBranch);
+            patchJump(skipElseJump);
+        } else {
+            patchJump(skipThenJump);
+        }
+        return;
     }
 
-    for (const auto& bodyStatement : ifStatement->thenBranch->statements) {
-        emitStatement(*bodyStatement);
+    if (const auto* block = std::get_if<BlockStatement>(&statement)) {
+        for (const auto& innerStatement : block->statements) {
+            emitStatement(*innerStatement);
+        }
+        return;
     }
 
-    if (ifStatement->elseBranch) {
-        const std::size_t skipElseJump = emitJump();
-        patchJump(skipThenJump);                 // "false" jump now lands here, at the start of else
-        emitStatement(*ifStatement->elseBranch);
-        patchJump(skipElseJump);                 // "then finished" jump lands here, after else
-    } else {
-        patchJump(skipThenJump);
-    }
-    return;
-}
-
-    throw std::runtime_error("code generation not implemented for this statement yet");
+    throw std::runtime_error("Code generation not implemented for this statement yet");
 }
 
 void Emitter::emitByte(const uint8_t value) {

@@ -93,10 +93,10 @@ std::string printStatement(Statement& statement, const int indent) {
             return printBlockStatement(block, indent);
         },
         [&](const IfStatement &ifStatement) -> std::string {
-            std::string result = pad + "if (" + printExpression(*ifStatement.condition) + ")\n";
+            std::string result = pad + "if (" + printExpression(*ifStatement.condition) + ") ";
             result += printBlockStatement(*ifStatement.thenBranch, indent);
             if (ifStatement.elseBranch) {
-                result += pad + "else\n";
+                result += pad + "else ";
                 result += printStatement(*ifStatement.elseBranch, indent);
             }
             return result;
